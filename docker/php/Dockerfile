@@ -12,8 +12,11 @@ RUN install-php-extensions \
     zip \
     intl \
     gd \
+    pdo_mysql \
+    imagick \
     curl \
     opcache
+
 # Установка composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
