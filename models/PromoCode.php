@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace app\models;
 
-use DateTimeInterface;
 use yii\behaviors\TimestampBehavior;
 use yii\db\ActiveRecord;
 use yii\db\Expression;
@@ -88,23 +87,5 @@ class PromoCode extends ActiveRecord
             'created_at' => 'Создано',
             'updated_at' => 'Обновлено',
         ];
-    }
-
-    /**
-     * Применим ли промокод к заказу в указанный момент времени.
-     */
-    public function isApplicable(int $orderAmount, DateTimeInterface $moment): bool
-    {
-        if (!$this->is_active) {
-            return false;
-        }
-
-        $date = $moment->format('Y-m-d');
-
-        if ($date < $this->date_from || $date > $this->date_to) {
-            return false;
-        }
-
-        return $orderAmount >= $this->min_order_amount;
     }
 }

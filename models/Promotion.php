@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace app\models;
 
-use DateTimeInterface;
 use yii\behaviors\TimestampBehavior;
 use yii\db\ActiveQuery;
 use yii\db\ActiveRecord;
@@ -99,16 +98,16 @@ class Promotion extends ActiveRecord
     }
 
     /**
-     * Действует ли акция в указанный момент времени.
+     * Действует ли акция на текущий момент времени.
      */
-    public function isActiveAt(DateTimeInterface $moment): bool
+    public function isActiveAt(): bool
     {
         if (!$this->is_active) {
             return false;
         }
 
-        $date = $moment->format('Y-m-d');
+        $today = date('Y-m-d');
 
-        return $date >= $this->date_from && $date <= $this->date_to;
+        return $today >= $this->date_from && $today <= $this->date_to;
     }
 }

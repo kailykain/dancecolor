@@ -15,8 +15,6 @@ use app\modules\cart\dto\CartLine;
 use app\modules\cart\dto\CartPayment;
 use app\modules\cart\forms\CartForm;
 use app\modules\delivery\DeliveryType;
-use DateTimeImmutable;
-use DateTimeInterface;
 use yii\db\Expression;
 
 /**
@@ -29,16 +27,14 @@ class CartCalculator
     /**
      * Рассчитывает корзину.
      */
-    public function calculate(CartForm $cart, DateTimeInterface|null $now = null): CartCalculation
+    public function calculate(CartForm $cart): CartCalculation
     {
-        $now ??= new DateTimeImmutable();
-
         $products = $this->loadProducts($cart);
         $baseSubtotal = $this->calculateBaseSubtotal($cart, $products);
 
-        [$promoCode, $promoPercent] = $this->resolvePromoCode($cart, $baseSubtotal, $now);
+        [$promoCode, $promoPercent] = $this->resolvePromoCode($cart->promoCode, $baseSubtotal);
 
-        $linesWithEntity = $this->buildLines($cart, $products, $promoPercent, $now);
+        $linesWithEntity = $this->buildLines($cart, $products, $promoPercent);
 
         $gift = $this->resolveGift($baseSubtotal);
         if ($gift !== null) {
@@ -115,22 +111,29 @@ class CartCalculator
     }
 
     /**
-     * Подбирает применимый промокод.
+     * Подбирает применимый промокод по коду и сумме заказа.
      *
      * @return array{0: string|null, 1: int}
      */
-    private function resolvePromoCode(CartForm $cart, int $baseSubtotal, DateTimeInterface $now): array
+    private function resolvePromoCode(string|null $promoCode, int $baseSubtotal): array
     {
-        if ($cart->promoCode === null || $cart->promoCode === '') {
+        if ($promoCode === null || $promoCode === '') {
             return [null, 0];
         }
 
-        $promoCode = PromoCode::find()->where(['code' => $cart->promoCode])->one();
-        if ($promoCode === null || !$promoCode->isApplicable($baseSubtotal, $now)) {
+        $today = date('Y-m-d');
+        $model = PromoCode::find()
+            ->where(['code' => $promoCode, 'is_active' => 1])
+            ->andWhere(['<=', 'date_from', $today])
+            ->andWhere(['>=', 'date_to', $today])
+            ->andWhere(['<=', 'min_order_amount', $baseSubtotal])
+            ->one();
+
+        if ($model === null) {
             return [null, 0];
         }
 
-        return [$promoCode->code, $promoCode->discount_percent];
+        return [$model->code, $model->discount_percent];
     }
 
     /**
@@ -140,7 +143,7 @@ class CartCalculator
      *
      * @return array<int, array{line: CartLine, legalEntityId: int}>
      */
-    private function buildLines(CartForm $cart, array $products, int $promoPercent, DateTimeInterface $now): array
+    private function buildLines(CartForm $cart, array $products, int $promoPercent): array
     {
         $result = [];
 
@@ -153,7 +156,7 @@ class CartCalculator
             $quantity = (int) $item->quantity;
             $price = $product->price;
 
-            [$promotion, $promotionPercent] = $this->resolvePromotion($product, $now);
+            [$promotion, $promotionPercent] = $this->resolvePromotion($product);
 
             $discountPercent = $promotionPercent + $promoPercent;
             if ($promotionPercent === 0 && $cart->isRegisteredUser) {
@@ -189,7 +192,7 @@ class CartCalculator
      *
      * @return array{0: Promotion|null, 1: int}
      */
-    private function resolvePromotion(Product $product, DateTimeInterface $now): array
+    private function resolvePromotion(Product $product): array
     {
         $categoryIds = [];
         foreach ($product->categories as $category) {
@@ -204,7 +207,7 @@ class CartCalculator
             return [null, 0];
         }
 
-        $date = $now->format('Y-m-d');
+        $date = date('Y-m-d');
         $promotion = Promotion::find()
             ->innerJoin('category_promotion', 'category_promotion.promotion_id = promotion.id')
             ->innerJoin('category', 'category.id = category_promotion.category_id')
@@ -224,7 +227,8 @@ class CartCalculator
     }
 
     /**
-     * Подбирает товар-подарок, если достигнут порог суммы заказа (до скидок).
+     * Подбирает единственный товар-подарок по максимально доступному порогу
+     * суммы заказа (до скидок). Покупатель получает только один подарок.
      *
      * @return array{line: CartLine, legalEntityId: int}|null
      */
@@ -232,17 +236,14 @@ class CartCalculator
     {
         $rules = GiftRule::find()
             ->where(['is_active' => 1])
+            ->andWhere(['<=', 'min_order_amount', $baseSubtotal])
             ->orderBy(['min_order_amount' => SORT_DESC])
             ->all();
 
         foreach ($rules as $rule) {
-            if ($baseSubtotal < $rule->min_order_amount) {
-                continue;
-            }
-
             $giftProduct = $this->findGiftProduct($rule);
             if ($giftProduct === null) {
-                return null;
+                continue;
             }
 
             return [
