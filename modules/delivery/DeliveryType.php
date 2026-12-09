@@ -28,6 +28,16 @@ enum DeliveryType: string
     }
 
     /**
+     * Все значения способов доставки.
+     *
+     * @return string[]
+     */
+    public static function values(): array
+    {
+        return array_map(static fn (self $type): string => $type->value, self::cases());
+    }
+
+    /**
      * Класс реализации способа доставки.
      *
      * @return class-string<DeliveryMethodInterface>
